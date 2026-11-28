@@ -4,6 +4,7 @@
 
 unsigned long fakeTime = 0;
 int pins[32] = {};
+int pwmFrequency = 0, pwmRange = 0;
 FakeSerial Serial;
 
 #include "../firmware/walker_usb/walker_usb.ino"
@@ -28,6 +29,17 @@ int main() {
   assert(stopped());
 
   pins[ENABLE_INPUT] = HIGH;
+  send("HELLO\n");
+#if defined(ARDUINO_ARCH_RP2040)
+  assert(LEFT_ENABLE == 2 && LEFT_IN1 == 3 && LEFT_IN2 == 4);
+  assert(RIGHT_ENABLE == 7 && RIGHT_IN1 == 5 && RIGHT_IN2 == 6 && ENABLE_INPUT == 8);
+  assert(pwmFrequency == 1000 && pwmRange == 255);
+  assert(Serial.output == "READY WALKER 1 0 153 PICO\n");
+#else
+  assert(LEFT_ENABLE == 3 && LEFT_IN1 == 5 && LEFT_IN2 == 6);
+  assert(RIGHT_ENABLE == 11 && RIGHT_IN1 == 9 && RIGHT_IN2 == 10 && ENABLE_INPUT == 2);
+  assert(Serial.output == "READY WALKER 1 0 120 UNO\n");
+#endif
   send("ARM 12\n");
   assert(stopped());
 
@@ -48,7 +60,9 @@ int main() {
   send("DRIVE 13 1 80 80\n");
   assert(stopped());
 
-  send("ARM 14\nDRIVE 14 1 121 80\n");
+  send("ARM 14\nDRIVE 14 1 " + std::to_string(MAX_PWM) + " 80\n");
+  assert(armed && pins[LEFT_ENABLE] == MAX_PWM);
+  send("DRIVE 14 2 " + std::to_string(MAX_PWM + 1) + " 80\n");
   assert(stopped());
 
   send("ARM 15\nDRIVE 15 1 80 80\n");
@@ -89,6 +103,12 @@ int main() {
   send("HALT\n");
   assert(stopped());
 
+  send("ARM 21\nDRIVE 21 1 70 70\n");
+  assert(armed && pins[LEFT_ENABLE] == 70);
+  Serial.writeRoom = 0;
+  send("DRIVE 21 2 80 80\n");
+  assert(stopped());
+
   std::cout << "Firmware host tests: boot, enable, signed PWM, watchdog, stale session, "
-            << "replay, limits, HALT, malformed, overflow, flood, reversal PASS\n";
+            << "replay, limits, HALT, malformed, overflow, flood, reversal, full USB buffer PASS\n";
 }

@@ -18,6 +18,7 @@ import sys
 from time import monotonic, sleep
 
 from control import Controller
+from usb_link import PICO_MAX_PWM, USBLink
 
 ROOT = Path(__file__).resolve().parent
 
@@ -42,10 +43,10 @@ def load_settings(path):
         raise ValueError("Settings must contain positive finite distances and time limits")
     if not 0 < settings["max_frame_age_seconds"] <= 0.25:
         raise ValueError("Frame age limit must not exceed 0.25 seconds")
-    if not 0 < settings["minimum_pwm"] <= settings["maximum_pwm"] <= 120:
-        raise ValueError("Require 0 < minimum_pwm <= maximum_pwm <= 120")
-    if not 0 < settings["turn_pwm"] <= 120:
-        raise ValueError("turn_pwm must be in 1..120")
+    if not 0 < settings["minimum_pwm"] <= settings["maximum_pwm"] <= PICO_MAX_PWM:
+        raise ValueError(f"Require 0 < minimum_pwm <= maximum_pwm <= {PICO_MAX_PWM}")
+    if not 0 < settings["turn_pwm"] <= PICO_MAX_PWM:
+        raise ValueError(f"turn_pwm must be in 1..{PICO_MAX_PWM}")
 
     for key in ("minimum_pwm", "maximum_pwm", "turn_pwm", "camera_index", "marker_id"):
         if type(settings[key]) is not int:
@@ -64,14 +65,14 @@ def load_settings(path):
 
     return settings
 
-# understanding if the motors are connected.
-def check_motors(args, settings):
-    from usb_link import USBLink
 
+def check_motors(args, settings):
     link = USBLink(args.port)
     try:
+        enable_state = "closed" if link.enabled else "OPEN"
         print(
-            f"UNO connected. Motor enable {'closed' if link.enabled else 'OPEN'}. Limit {link.max_pwm} PWM."
+            f"{link.board_name} connected. {link.enable_pin} enable {enable_state}. "
+            f"Limit {link.max_pwm} PWM."
         )
         if args.command == "check":
             print("USB protocol is ready. Motors were not commanded.")
@@ -81,10 +82,9 @@ def check_motors(args, settings):
                 "A motor pulse requires --drive; raise the robot so its feet cannot touch the surface"
             )
         if not 1 <= args.ms <= 200 or not 0 < args.pwm <= link.max_pwm:
-            raise ValueError("Pulse must be 1..200 milliseconds and PWM 1..120")
+            raise ValueError(f"Pulse must be 1..200 milliseconds and PWM 1..{link.max_pwm}")
 
         left = args.pwm * settings["left_motor_sign"] if args.side == "left" else 0
-        
         right = args.pwm * settings["right_motor_sign"] if args.side == "right" else 0
         link.arm()
         started = monotonic()
@@ -97,6 +97,19 @@ def check_motors(args, settings):
         print(f"Completed {args.side} pulse; motor commands stopped.")
     finally:
         link.close()
+
+
+def check_camera(ip):
+    from tracking import ESP32Camera
+
+    camera = ESP32Camera(ip)
+    try:
+        _, captured_at, frame = camera.next(0, timeout=3)
+        height, width = frame.shape[:2]
+        elapsed_ms = round((monotonic() - captured_at) * 1000)
+        print(f"ESP32-CAM {camera.ip} sent a {width} x {height} image in {elapsed_ms} ms.")
+    finally:
+        camera.close()
 
 
 class WaveGate:
@@ -127,8 +140,6 @@ class WaveGate:
 
 
 def run(args, settings):
-   # additional
-   
     import cv2
     import mediapipe as mp
     import numpy as np
@@ -148,8 +159,7 @@ def run(args, settings):
     if args.wave_camera_ip and args.mode != "table":
         raise ValueError(
             "Use the ESP32-CAM wave input with table mode. Floor mode tracks feet and hand in one view."
-        )
-
+    )
 
     config = load(args.calibration)
     if config.get("version") != 1 or config.get("mode") != args.mode:
@@ -185,28 +195,28 @@ def run(args, settings):
     controller = Controller(settings, config["width_m"], config["depth_m"], args.mode)
     tracker = MarkerTracker(settings, config)
     gate, stable = WaveGate(), StationaryPerson()
-    
+
     window = f"Wave walker - {args.mode} - {'MOTORS ENABLED' if args.drive else 'PREVIEW ONLY'}"
     cv2.namedWindow(window, cv2.WINDOW_AUTOSIZE)
     count, number, wave_number, timestamp_ms = 0, 0, 0, -1
-    
+
     status = "Wave at the ESP32-CAM" if args.wave_camera_ip else "Show one hand and wave"
     previous_message, previous_command_time = None, 0.0
 
-    # I'm closing cameras and have to fix the motors even if image processing fails
+    # Stop motors and close cameras on exit.
     with ExitStack() as stack:
         link = None
         if args.drive:
             if not args.port:
                 raise ValueError("Motor mode requires --port /dev/ttyACM0")
-            from usb_link import USBLink
-
             link = USBLink(args.port)
             stack.callback(link.close)
+            if max(settings["maximum_pwm"], settings["turn_pwm"]) > link.max_pwm:
+                raise ValueError(f"Set maximum_pwm and turn_pwm to {link.max_pwm} or less for {link.board_name}")
 
         camera = Camera(settings)
         stack.callback(camera.close)
-        
+
         stack.callback(cv2.destroyAllWindows)
         wave_camera = None
         if args.wave_camera_ip:
@@ -269,7 +279,6 @@ def run(args, settings):
                 )
                 pose_result = poses.detect_for_video(image, timestamp_ms)
                 if len(pose_result.pose_landmarks) == 1:
-                   
                     landmarks = pose_result.pose_landmarks[0]
                     person = feet_position(landmarks, width, height, config["surface"]["matrix"])
                     if hand is None or not matches_wrist(hand.wrist, landmarks, width, height):
@@ -286,7 +295,7 @@ def run(args, settings):
 
             was_active = controller.active
 
-            # tracking waves during a trip and waiting until it ends to accept a new call, 
+            # Check for waves while moving.
             waved = False
             if wave_sample is not None:
                 if wave_camera and now - wave_stamp > 0.5:
@@ -369,6 +378,9 @@ def build_parser():
     p.add_argument("--settings", default=str(ROOT / "settings.json"))
     commands = p.add_subparsers(dest="command", required=True)
 
+    q = commands.add_parser("camera-check", help="Check that the ESP32-CAM sends an image")
+    q.add_argument("--ip", required=True, help="IPv4 address printed by CameraWebServer")
+
     for name in ("check", "bench"):
         q = commands.add_parser(name)
         q.add_argument("--port", required=True)
@@ -407,11 +419,14 @@ def build_parser():
 
     return p
 
-# main finish up.
+
 def main():
     args = build_parser().parse_args()
 
     try:
+        if args.command == "camera-check":
+            check_camera(args.ip)
+            return 0
         settings = load_settings(args.settings)
         if args.command in ("check", "bench"):
             check_motors(args, settings)

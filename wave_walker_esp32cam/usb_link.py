@@ -1,11 +1,18 @@
-"""I'm sending USB motor commands and stopping if the UNO doesn't recognize them."""
+"""Send motor commands to the Pico or Uno over USB."""
 
 from secrets import randbelow
 from time import monotonic, sleep
 
+PICO_MAX_PWM = 153
+CONTROLLERS = {
+    "PICO": ("Raspberry Pi Pico", "GP8", PICO_MAX_PWM),
+    "UNO": ("Arduino Uno", "D2", 120),
+    "": ("Walker controller", "Motor", 120),  # Older firmware.
+}
+
 
 class USBLink:
-    def __init__(self, port, max_pwm=120):
+    def __init__(self, port, max_pwm=PICO_MAX_PWM):
         import serial
 
         self.serial = serial.Serial(port, 115200, timeout=0.02, write_timeout=0.1)
@@ -14,21 +21,31 @@ class USBLink:
         self.max_pwm = max_pwm
 
         try:
-            sleep(2.0)  # giving the UNO time to reset after opening USB.
+            sleep(2.0)  # Wait for a USB reset.
             self.serial.reset_input_buffer()
             self.serial.write(b"HALT\nHELLO\n")
             deadline = monotonic() + 1.0
 
             while monotonic() < deadline:
                 line = self.serial.readline().decode("ascii", "replace").strip()
-                if line.startswith("READY WALKER 1 "):
-                    fields = line.split()
-                    self.enabled = fields[3] == "1"
-                    self.max_pwm = min(max_pwm, int(fields[4]))
-                    return
+                fields = line.split()
+                if fields[:3] != ["READY", "WALKER", "1"]:
+                    continue
+                if len(fields) not in (5, 6) or fields[3] not in ("0", "1"):
+                    raise RuntimeError(f"Invalid WALKER 1 reply: {line}")
+                board = fields[5] if len(fields) == 6 else ""
+                if board not in CONTROLLERS:
+                    raise RuntimeError(f"Unsupported walker board: {board}")
+                self.board_name, self.enable_pin, board_limit = CONTROLLERS[board]
+                if not fields[4].isdecimal() or not 1 <= int(fields[4]) <= board_limit:
+                    raise RuntimeError(f"Invalid PWM limit in WALKER 1 reply: {line}")
+                self.enabled = fields[3] == "1"
+                self.max_pwm = min(max_pwm, int(fields[4]))
+                return
 
             raise RuntimeError(
-                "UNO did not identify as WALKER 1. Upload walker_usb.ino and close Serial Monitor."
+                "No reply from walker_usb.ino. Check the USB port and close Serial Monitor. "
+                "If the motor test is still loaded, upload walker_usb.ino."
             )
         except BaseException:
             self.serial.close()
@@ -44,9 +61,9 @@ class USBLink:
                 if line == expected:
                     return
                 if line.startswith("ERR "):
-                    raise RuntimeError("UNO: " + line)
+                    raise RuntimeError(f"{self.board_name}: {line}")
 
-            raise RuntimeError("No command acknowledgement from UNO; trip cancelled")
+            raise RuntimeError(f"No command acknowledgement from {self.board_name}. Stopping.")
         except BaseException:
             self.halt()
             raise

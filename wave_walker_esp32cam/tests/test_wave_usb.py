@@ -18,12 +18,13 @@ from wave_detector import Hand, measure_hand
 
 
 class Wire:
-    def __init__(self, drop_drive=False):
+    def __init__(self, drop_drive=False, hello="READY WALKER 1 1 120"):
         self.master, self.slave = pty.openpty()
         self.port = os.ttyname(self.slave)
         self.stop = Event()
         self.messages = []
         self.drop_drive = drop_drive
+        self.hello = hello
 
         self.thread = Thread(target=self.run, daemon=True)
         self.thread.start()
@@ -48,7 +49,7 @@ class Wire:
                 response = None
                
                 if line == "HELLO":
-                    response = "READY WALKER 1 1 120"
+                    response = self.hello
                 if line == "HALT":
                     response = "ACK HALT"
                 if fields and fields[0] == "ARM":
@@ -178,6 +179,23 @@ class WaveUSBTests(unittest.TestCase):
                 link.drive(65, 75)
         finally:
             link.close()
+            wire.close()
+
+    def test_pico_accepts_tested_pwm_and_reports_gp8(self):
+        wire = Wire(hello="READY WALKER 1 1 153 PICO")
+        try:
+            link = self.connect(wire)
+            try:
+                self.assertEqual(link.board_name, "Raspberry Pi Pico")
+                self.assertEqual(link.enable_pin, "GP8")
+                link.arm()
+                link.drive(153, -153)
+                with self.assertRaises(ValueError):
+                    link.drive(154, 0)
+                self.assertIsNone(link.session)
+            finally:
+                link.close()
+        finally:
             wire.close()
 
     def test_invalid_pwm_disarms_host(self):

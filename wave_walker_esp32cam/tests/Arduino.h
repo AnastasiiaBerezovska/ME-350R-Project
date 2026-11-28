@@ -18,6 +18,7 @@ struct __FlashStringHelper {};
 
 extern unsigned long fakeTime;
 extern int pins[32];
+extern int pwmFrequency, pwmRange;
 
 inline unsigned long millis() {
   return fakeTime;
@@ -27,6 +28,14 @@ inline void pinMode(int, int) {}
 
 inline void analogWrite(int p, int v) {
   pins[p] = v;
+}
+
+inline void analogWriteFreq(int frequency) {
+  pwmFrequency = frequency;
+}
+
+inline void analogWriteRange(int range) {
+  pwmRange = range;
 }
 
 inline void digitalWrite(int p, int v) {
@@ -40,8 +49,13 @@ inline int digitalRead(int p) {
 struct FakeSerial {
   std::deque<char> input;
   std::string output;
+  int writeRoom = 64;
 
   void begin(int) {}
+
+  int availableForWrite() {
+    return writeRoom;
+  }
 
   int available() {
     return input.size();

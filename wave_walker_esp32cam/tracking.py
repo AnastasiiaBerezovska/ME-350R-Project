@@ -1,7 +1,7 @@
-"""I'm tracking the robot and standing person using maps for their different heights."""
+"""Track the robot marker and the person's feet."""
 
 from collections import deque
-from http.client import HTTPConnection
+from http.client import HTTPConnection, HTTPException
 from ipaddress import IPv4Address
 from math import atan2, radians
 from threading import Event, Lock, Thread
@@ -70,7 +70,7 @@ class Camera:
 
 
 class ESP32Camera(Camera):
-    """reading new JPEGs from CameraWebServers /capture endpoint."""
+    """Read JPEGs from /capture."""
 
     def __init__(self, ip):
         self.ip = str(IPv4Address(ip))
@@ -81,7 +81,6 @@ class ESP32Camera(Camera):
         while not self.stop.is_set():
             connection = HTTPConnection(self.ip, timeout=1.0)
             stamp = monotonic()
-
 
             try:
                 connection.request("GET", "/capture", headers={"Cache-Control": "no-cache"})
@@ -94,13 +93,12 @@ class ESP32Camera(Camera):
                 frame = cv2.imdecode(np.frombuffer(jpeg, dtype=np.uint8), cv2.IMREAD_COLOR)
                 if frame is None:
                     raise ValueError("Camera did not return a readable JPEG")
-            except (OSError, ValueError) as exc:
+            except (OSError, ValueError, HTTPException, cv2.error) as exc:
                 raise RuntimeError(
                     f"ESP32-CAM at {self.ip}: {exc}. Check the camera's Wi-Fi and /capture."
                 ) from exc
             finally:
                 connection.close()
-
 
             yield stamp, frame
             self.stop.wait(0.04)
@@ -191,7 +189,7 @@ class MarkerTracker:
 
 
 def feet_position(landmarks, width, height, surface_matrix):
-    # checkig both heels and toe tips are visible on a standing person
+    # Require visible heels and toes.
     indices = (29, 30, 31, 32)
     for i in indices:
         p = landmarks[i]
