@@ -1,4 +1,7 @@
 #include "Arduino.h"
+#ifndef REQUIRE_ENABLE_JUMPER
+#define REQUIRE_ENABLE_JUMPER 1
+#endif
 #include <cassert>
 #include <iostream>
 
@@ -29,12 +32,20 @@ int main() {
   assert(stopped());
 
   pins[ENABLE_INPUT] = HIGH;
+#if !REQUIRE_ENABLE_JUMPER
+  send("ARM 11\nDRIVE 11 1 70 70\n");
+  assert(armed && pins[LEFT_ENABLE] == 70 && pins[RIGHT_ENABLE] == 70);
+  send("HALT\n");
+  assert(stopped());
+  std::cout << "Firmware host test without enable jumper PASS\n";
+  return 0;
+#endif
   send("HELLO\n");
 #if defined(ARDUINO_ARCH_RP2040)
   assert(LEFT_ENABLE == 2 && LEFT_IN1 == 3 && LEFT_IN2 == 4);
   assert(RIGHT_ENABLE == 7 && RIGHT_IN1 == 5 && RIGHT_IN2 == 6 && ENABLE_INPUT == 8);
   assert(pwmFrequency == 1000 && pwmRange == 255);
-  assert(Serial.output == "READY WALKER 1 0 153 PICO\n");
+  assert(Serial.output == "READY WALKER 1 0 255 PICO\n");
 #else
   assert(LEFT_ENABLE == 3 && LEFT_IN1 == 5 && LEFT_IN2 == 6);
   assert(RIGHT_ENABLE == 11 && RIGHT_IN1 == 9 && RIGHT_IN2 == 10 && ENABLE_INPUT == 2);

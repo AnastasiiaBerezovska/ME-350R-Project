@@ -6,6 +6,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from control import Controller, Pose, distance
+from walker import SimpleWalk
 from wave_sim import advance
 
 SETTINGS = json.loads((Path(__file__).resolve().parents[1] / "settings.json").read_text())
@@ -119,7 +120,8 @@ class ControlTests(unittest.TestCase):
 
                 for i in range(1, 4501):
                     left, right = c.update(p, target, i * 0.01)
-                    self.assertTrue(0 <= left <= 120 and 0 <= right <= 120)
+                    limit = max(SETTINGS["maximum_pwm"], SETTINGS["turn_pwm"])
+                    self.assertTrue(0 <= left <= limit and 0 <= right <= limit)
                     if not c.active:
                         break
                     p = advance(p, left, right, 0.01)
@@ -127,6 +129,47 @@ class ControlTests(unittest.TestCase):
                 self.assertTrue(c.reason.startswith("ARRIVED"), c.reason)
                 self.assertLessEqual(distance(p.xy, target), SETTINGS["stop_distance_m"] + 0.04)
                 self.assertGreater(distance(p.xy, target), SETTINGS["stop_distance_m"] - 0.03)
+
+    def test_turns_around_for_a_second_person(self):
+        c = self.make_controller()
+        p, now = Pose(0.7, 1.5, 0), 0.0
+
+        def walk(pose, target, now):
+            self.assertTrue(c.start(pose, target, now), c.reason)
+            first = None
+            for _ in range(5000):
+                now += 0.01
+                command = c.update(pose, target, now)
+                first = first or command
+                if not c.active:
+                    break
+                pose = advance(pose, *command, 0.01)
+            self.assertTrue(c.reason.startswith("ARRIVED"), c.reason)
+            self.assertLessEqual(distance(pose.xy, target), SETTINGS["stop_distance_m"] + 0.04)
+            return pose, now, first
+
+        p, now, _ = walk(p, (2.8, 1.5), now)
+        # second person is behind the robot so it has to turn first
+        p, now, first = walk(p, (0.6, 1.0), now + 1.0)
+        self.assertIn(0, first)
+        self.assertGreater(abs(p.heading), pi / 2)
+
+    def test_simple_mode_walks_then_turns_around(self):
+        moves = SimpleWalk(100, 90, 4.0, 3.0)
+        self.assertTrue(moves.wave(0.0))
+        self.assertFalse(moves.wave(1.0))
+        self.assertEqual(moves.update(1.0), ("Walking ahead", 100, 100))
+        self.assertIsNone(moves.update(4.0))
+
+        # second wave turns around first and then walks back
+        self.assertTrue(moves.wave(10.0))
+        self.assertEqual(moves.update(12.9), ("Turning around", 90, -90))
+        self.assertEqual(moves.update(13.0), ("Walking ahead", 100, 100))
+        self.assertIsNone(moves.update(17.0))
+
+        self.assertTrue(moves.turn(20.0))
+        moves.stop()
+        self.assertIsNone(moves.update(20.1))
 
     def test_table_trip_stays_inside(self):
         c = Controller(SETTINGS, 2.0, 1.2, "table")

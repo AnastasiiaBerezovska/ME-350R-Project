@@ -1,10 +1,14 @@
 // L298N motor control for the Pico or Uno.
-// Driving requires a grounded enable pin and ARM.
+// Driving requires ARM. Set REQUIRE_ENABLE_JUMPER 1 to also require the enable pin grounded.
 #include <Arduino.h>
 #include <stdlib.h>
 #include <errno.h>
 #include <limits.h>
 #include <string.h>
+
+#ifndef REQUIRE_ENABLE_JUMPER
+#define REQUIRE_ENABLE_JUMPER 0
+#endif
 
 #if defined(ARDUINO_ARCH_RP2040)
 // Same Pico pins as the motor test.
@@ -12,7 +16,7 @@ const uint8_t LEFT_IN1 = 3, LEFT_IN2 = 4;
 const uint8_t RIGHT_IN1 = 5, RIGHT_IN2 = 6;
 const uint8_t LEFT_ENABLE = 2, RIGHT_ENABLE = 7;
 const uint8_t ENABLE_INPUT = 8;
-const int MAX_PWM = 153;  // 60% duty, as tested.
+const int MAX_PWM = 255;  // full duty, the motor test ramps up to this
 #elif defined(ARDUINO_AVR_UNO)
 const uint8_t LEFT_IN1 = 5, LEFT_IN2 = 6;
 const uint8_t RIGHT_IN1 = 9, RIGHT_IN2 = 10;
@@ -55,6 +59,11 @@ void disarm() {
 }
 
 
+bool enableClosed() {
+  return !REQUIRE_ENABLE_JUMPER || digitalRead(ENABLE_INPUT) == LOW;
+}
+
+
 bool positiveNumber(const char *s, unsigned long &out) {
   if (!s || !*s) return false;
   for (const char *p = s; *p; p++) if (*p < '0' || *p > '9') return false;
@@ -92,7 +101,7 @@ void process(char *line) {
   }
   if (!strcmp(tokens[0], "HELLO") && count == 1) {
     Serial.print(F("READY WALKER 1 "));
-    Serial.print(digitalRead(ENABLE_INPUT) == LOW ? 1 : 0);
+    Serial.print(enableClosed() ? 1 : 0);
     Serial.print(' '); Serial.print(MAX_PWM);
 #if defined(ARDUINO_ARCH_RP2040)
     Serial.println(F(" PICO"));
@@ -104,7 +113,7 @@ void process(char *line) {
   unsigned long wanted = 0, next = 0;
   if (!strcmp(tokens[0], "ARM") && count == 2 && positiveNumber(tokens[1], wanted)) {
     disarm();
-    if (digitalRead(ENABLE_INPUT) != LOW) { error(F("ENABLE_OPEN")); return; }
+    if (!enableClosed()) { error(F("ENABLE_OPEN")); return; }
     armed = true; session = wanted; lastCommand = millis();
     Serial.print(F("ACK ARM ")); Serial.println(session); return;
   }
@@ -112,7 +121,7 @@ void process(char *line) {
   if (!strcmp(tokens[0], "DRIVE") && count == 5 && positiveNumber(tokens[1], wanted)
       && positiveNumber(tokens[2], next) && pwmNumber(tokens[3], left) && pwmNumber(tokens[4], right)) {
     if (!armed || wanted != session) { error(F("NOT_ARMED")); return; }
-    if (digitalRead(ENABLE_INPUT) != LOW) { error(F("ENABLE_OPEN")); return; }
+    if (!enableClosed()) { error(F("ENABLE_OPEN")); return; }
     if (next <= sequence) { error(F("OLD_SEQUENCE")); return; }
     sequence = next; lastCommand = millis();
     driveMotor(LEFT_ENABLE, LEFT_IN1, LEFT_IN2, left);
@@ -142,7 +151,7 @@ void setup() {
 
 
 void loop() {
-  if (armed && (digitalRead(ENABLE_INPUT) != LOW || millis() - lastCommand > WATCHDOG_MS)) {
+  if (armed && (!enableClosed() || millis() - lastCommand > WATCHDOG_MS)) {
     disarm(); Serial.println(F("ERR WATCHDOG_OR_ENABLE"));
   }
   // Limit reads per loop.

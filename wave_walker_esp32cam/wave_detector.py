@@ -53,11 +53,29 @@ def count_straight_fingers(landmarks):
 
 
 def measure_hand(result, width, height, zone):
-    if len(result.hand_landmarks) != 1 or len(result.gestures) != 1 or not result.gestures[0]:
+    # if someone else's hand is in view I'm only using the one open palm
+    if len(result.gestures) != len(result.hand_landmarks):
         return None
 
-    category = max(result.gestures[0], key=lambda gesture: gesture.score)
-    points = np.array([(point.x * width, point.y * height) for point in result.hand_landmarks[0]])
+    hands = []
+    for i, landmarks in enumerate(result.hand_landmarks):
+        world = result.hand_world_landmarks[i] if i < len(result.hand_world_landmarks) else None
+        hand = measure_one_hand(landmarks, world, result.gestures[i], width, height, zone)
+        if hand is not None:
+            hands.append(hand)
+
+    if len(result.hand_landmarks) == 1:
+        return hands[0] if hands else None
+    open_hands = [hand for hand in hands if hand.open_enough]
+    return open_hands[0] if len(open_hands) == 1 else None
+
+
+def measure_one_hand(landmarks, world_landmarks, gestures, width, height, zone):
+    if not gestures:
+        return None
+
+    category = max(gestures, key=lambda gesture: gesture.score)
+    points = np.array([(point.x * width, point.y * height) for point in landmarks])
     center = points[list(PALM_JOINTS)].mean(axis=0)
     wrist = points[0]
     span = max(
@@ -76,8 +94,8 @@ def measure_hand(result, width, height, zone):
     offset = np.array([x, y])
     axis = (points[9] - wrist) * scale
     is_open = category.category_name == "Open_Palm" and category.score >= 0.65
-    if not is_open and category.category_name in ("None", "Open_Palm") and result.hand_world_landmarks:
-        is_open = count_straight_fingers(result.hand_world_landmarks[0]) >= 3
+    if not is_open and category.category_name in ("None", "Open_Palm") and world_landmarks:
+        is_open = count_straight_fingers(world_landmarks) >= 3
 
     return Hand(
         center * scale + offset,
@@ -93,7 +111,7 @@ def load_hand_detector(model):
     options = hand_vision.GestureRecognizerOptions(
         base_options=BaseOptions(model_asset_path=str(model)),
         running_mode=hand_vision.RunningMode.VIDEO,
-        num_hands=2,
+        num_hands=4,  # two people
         min_hand_detection_confidence=0.5,
         min_hand_presence_confidence=0.55,
         min_tracking_confidence=0.55,
@@ -125,7 +143,7 @@ def show_hand(frame, hand, count, zone, row):
     if x or y:
         cv2.rectangle(frame, (x, y), (x + width - 1, y + height - 1), (0, 230, 255), 2)
 
-    text = "Show one hand" if count > 1 else "No clear hand in wave area"
+    text = "Wave with one open palm" if count > 1 else "No clear hand in wave area"
     if hand is not None:
         text = "Open palm" if hand.open_enough else "Show an open palm"
         if hand.gesture == "Closed_Fist":

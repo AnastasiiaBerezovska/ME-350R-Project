@@ -229,6 +229,46 @@ def matches_wrist(wrist, pose_landmarks, width, height):
     return False
 
 
+def waving_person(hand, bodies, width, height):
+    # finding which person the waving hand belongs to
+    if hand is None or hand.wrist is None:
+        return None
+    owners = [i for i, body in enumerate(bodies) if matches_wrist(hand.wrist, body, width, height)]
+    return owners[0] if len(owners) == 1 else None
+
+
+def nearest(points, target):
+    visible = [i for i, p in enumerate(points) if p is not None]
+    if target is None or not visible:
+        return None
+    return min(visible, key=lambda i: distance(points[i], target))
+
+
+class StationaryPeople:
+    """Checking that each person in view is standing still."""
+
+    def __init__(self, match_m=0.25):
+        self.match_m = match_m
+        self.tracks = []
+
+    def update(self, points, now):
+        unused, tracks, ready = list(self.tracks), [], []
+        for point in points:
+            if point is None:
+                ready.append(False)
+                continue
+            match = min(unused, key=lambda t: distance(t[0], point), default=None)
+            if match is not None and distance(match[0], point) <= self.match_m:
+                unused.remove(match)
+                history = match[1]
+            else:
+                history = StationaryPerson()
+            ready.append(history.update(point, now))
+            tracks.append((point, history))
+        self.tracks = tracks
+        return ready
+
+
 class StationaryPerson:
     def __init__(self):
         self.history = deque()

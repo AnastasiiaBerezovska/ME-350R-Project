@@ -8,7 +8,16 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from calibrate import check_clearance
-from tracking import MarkerTracker, feet_position, fit_plane, map_points, matches_wrist
+from tracking import (
+    MarkerTracker,
+    StationaryPeople,
+    feet_position,
+    fit_plane,
+    map_points,
+    matches_wrist,
+    nearest,
+    waving_person,
+)
 from walker import ROOT, load_settings
 from control import Controller, Pose
 from wave_sim import advance
@@ -89,6 +98,34 @@ class TrackingTests(unittest.TestCase):
 
         hand = np.array([0.5 * 640, 0.5 * 480])
         self.assertTrue(matches_wrist(hand, pose, 640, 480))
+
+    def test_wave_picks_the_person_whose_wrist_it_is(self):
+        def body(x):
+            return [SimpleNamespace(x=x, y=0.5, visibility=1.0) for _ in range(33)]
+
+        bodies = [body(0.2), body(0.7)]
+        hand = SimpleNamespace(wrist=np.array([0.7 * 640, 0.5 * 480]))
+        self.assertEqual(waving_person(hand, bodies, 640, 480), 1)
+        self.assertIsNone(waving_person(None, bodies, 640, 480))
+        # hand isn't on anyone's wrist
+        hand.wrist = np.array([0.45 * 640, 0.1 * 480])
+        self.assertIsNone(waving_person(hand, bodies, 640, 480))
+
+    def test_follows_the_person_nearest_the_trip_target(self):
+        self.assertEqual(nearest([(1.0, 1.0), None, (3.0, 1.0)], (2.8, 1.2)), 2)
+        self.assertIsNone(nearest([None], (2.8, 1.2)))
+        self.assertIsNone(nearest([(1.0, 1.0)], None))
+
+    def test_each_person_has_their_own_stand_still_check(self):
+        people = StationaryPeople()
+        for i in range(12):
+            # person 1 stands still and person 2 walks past
+            ready = people.update([(1.0, 1.0), (2.0 + 0.04 * i, 1.0)], i * 0.06)
+        self.assertEqual(ready, [True, False])
+
+        # people can come back in a different order
+        self.assertEqual(people.update([(2.5, 1.0), (1.0, 1.0)], 0.75), [False, True])
+        self.assertEqual(people.update([None, (1.0, 1.0)], 0.81), [False, True])
 
     def test_walker_reaches_goal_using_marker(self):
         settings = load_settings(ROOT / "settings.json")

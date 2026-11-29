@@ -48,8 +48,11 @@ def main():
     settings = load_settings(ROOT / "settings.json")
     w, d = (2.0, 1.2) if args.mode == "table" else (4.0, 3.0)
     initial = Pose(0.5, d / 2, 0.0)
-   
-    destination = (1.5, d / 2) if args.mode == "table" else (3.2, d / 2)
+
+    # two people so after reaching one the walker turns around for the other one
+    spots = [(1.5, d / 2), (0.5, d / 2)] if args.mode == "table" else [(3.2, d / 2), (0.8, d / 2)]
+    turn = 0
+    destination = spots[turn]
     pose = initial
    
     controller, gate = Controller(settings, w, d, args.mode), WaveGate()
@@ -71,7 +74,8 @@ def main():
                 return
             if key == ord("r"):
                 pose, controller = initial, Controller(settings, w, d, args.mode)
-                gate = WaveGate()
+                gate, turn = WaveGate(), 0
+                destination = spots[turn]
             if key == ord(" "):
                 controller.stop("Stopped")
                 gate.waiting, gate.quiet_since = True, None
@@ -87,8 +91,10 @@ def main():
             started = (
                 gate.update(hand, stamp)
                 and not controller.active
-                and controller.start(pose, destination, now)
+                and controller.start(pose, spots[turn], now)
             )
+            if started:
+                destination, turn = spots[turn], 1 - turn
             if controller.active and not started:
                 left, right = controller.update(pose, destination, now)
                 pose = advance(pose, left, right, dt)
@@ -108,7 +114,9 @@ def main():
                 (160, 180, 160),
                 1,
             )
-            cv2.circle(map_image, pixel(destination), 11, (40, 120, 240), -1)
+            for spot in spots:
+                color = (40, 120, 240) if spot == destination else (170, 170, 170)
+                cv2.circle(map_image, pixel(spot), 11, color, -1)
             cv2.circle(map_image, pixel(pose.xy), int(0.17 * scale), (220, 100, 30), -1)
             front = pose.x + 0.27 * cos(pose.heading), pose.y + 0.27 * sin(pose.heading)
             cv2.arrowedLine(map_image, pixel(pose.xy), pixel(front), (0, 0, 0), 3)
@@ -116,6 +124,7 @@ def main():
             label(map_image, "SIMULATION ONLY - no motor connection")
             label(map_image, controller.reason, 1)
             label(map_image, "Idealised motion; physical walking and stopping are untested", 2)
+            label(map_image, f"Next wave: person {turn + 1}", 3)
 
             wave_view = frame.copy()
             label(wave_view, "R resets | Space stops | Q quits")

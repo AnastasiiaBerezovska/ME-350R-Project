@@ -120,6 +120,29 @@ class WaveUSBTests(unittest.TestCase):
             self.assertEqual(hand.open_enough, is_open)
             np.testing.assert_allclose(hand.wrist, [320, 240])
 
+    def test_second_persons_hand_does_not_block_the_wave(self):
+        def hand_at(x):
+            landmarks = [SimpleNamespace(x=x, y=0.5) for _ in range(21)]
+            landmarks[5].x, landmarks[17].x, landmarks[9].y = x - 0.1, x + 0.1, 0.4
+            return landmarks
+
+        def gesture(name):
+            return [SimpleNamespace(category_name=name, score=0.95)]
+
+        zone = (0, 0, 640, 480)
+        result = SimpleNamespace(
+            hand_landmarks=[hand_at(0.3), hand_at(0.7)],
+            hand_world_landmarks=[],
+            gestures=[gesture("Closed_Fist"), gesture("Open_Palm")],
+        )
+        hand = measure_hand(result, 640, 480, zone)
+        self.assertTrue(hand.open_enough)
+        np.testing.assert_allclose(hand.wrist, [0.7 * 640, 240])
+
+        # two open palms means I can't tell who is waving
+        result.gestures = [gesture("Open_Palm"), gesture("Open_Palm")]
+        self.assertIsNone(measure_hand(result, 640, 480, zone))
+
     def test_finger_check_keeps_fists_closed(self):
         landmarks = [SimpleNamespace(x=0.5, y=0.5, z=0.0) for _ in range(21)]
         for finger, base in enumerate((5, 9, 13, 17)):

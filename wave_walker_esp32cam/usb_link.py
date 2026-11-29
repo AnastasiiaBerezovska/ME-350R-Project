@@ -3,7 +3,7 @@
 from secrets import randbelow
 from time import monotonic, sleep
 
-PICO_MAX_PWM = 153
+PICO_MAX_PWM = 255
 CONTROLLERS = {
     "PICO": ("Raspberry Pi Pico", "GP8", PICO_MAX_PWM),
     "UNO": ("Arduino Uno", "D2", 120),
