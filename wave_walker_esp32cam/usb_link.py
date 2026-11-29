@@ -27,7 +27,7 @@ class USBLink:
             deadline = monotonic() + 1.0
 
             while monotonic() < deadline:
-                line = self.serial.readline().decode("ascii", "replace").strip()
+                line = self.read_reply()
                 fields = line.split()
                 if fields[:3] != ["READY", "WALKER", "1"]:
                     continue
@@ -51,13 +51,19 @@ class USBLink:
             self.serial.close()
             raise
 
+    def read_reply(self):
+        line = self.serial.readline().decode("ascii", "replace").strip()
+        if line:
+            print(f"USB RX: {line}", flush=True)
+        return line
+
     def send_command(self, command, expected):
         try:
             self.serial.write((command + "\n").encode("ascii"))
             deadline = monotonic() + 0.12
 
             while monotonic() < deadline:
-                line = self.serial.readline().decode("ascii", "replace").strip()
+                line = self.read_reply()
                 if line == expected:
                     return
                 if line.startswith("ERR "):

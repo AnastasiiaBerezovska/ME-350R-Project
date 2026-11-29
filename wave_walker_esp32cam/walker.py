@@ -99,6 +99,22 @@ def check_motors(args, settings):
         link.close()
 
 
+def report_webcam(frame):
+    height, width = frame.shape[:2]
+    print(f"Webcam ready ({width} x {height})", flush=True)
+
+
+def check_webcam(settings):
+    from tracking import Camera
+
+    camera = Camera(settings)
+    try:
+        _, _, frame = camera.next(0, timeout=3)
+        report_webcam(frame)
+    finally:
+        camera.close()
+
+
 def check_camera(ip):
     from tracking import ESP32Camera
 
@@ -253,9 +269,12 @@ def run(args, settings):
                     link.halt()
                 gate.waiting, gate.quiet_since = True, None
 
+            first_frame = number == 0
             number, stamp, frame = camera.next(number)
             if list(frame.shape[1::-1]) != config["image_size"]:
                 raise RuntimeError("I'm stopping because the camera size changed; calibrating again is required")
+            if first_frame:
+                report_webcam(frame)
 
             wave_sample = (
                 wave_camera.latest_after(wave_number) if wave_camera else (number, stamp, frame)
@@ -381,6 +400,8 @@ def build_parser():
     q = commands.add_parser("camera-check", help="Check that the ESP32-CAM sends an image")
     q.add_argument("--ip", required=True, help="IPv4 address printed by CameraWebServer")
 
+    commands.add_parser("webcam-check", help="Read one frame from the laptop webcam")
+
     for name in ("check", "bench"):
         q = commands.add_parser(name)
         q.add_argument("--port", required=True)
@@ -428,7 +449,9 @@ def main():
             check_camera(args.ip)
             return 0
         settings = load_settings(args.settings)
-        if args.command in ("check", "bench"):
+        if args.command == "webcam-check":
+            check_webcam(settings)
+        elif args.command in ("check", "bench"):
             check_motors(args, settings)
         elif args.command == "calibrate":
             if args.plane == "serve" and args.mode != "table":
