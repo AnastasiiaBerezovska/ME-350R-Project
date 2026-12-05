@@ -33,21 +33,19 @@ Moving from this, we created a Python optimization program that takes my startin
 <img src="./Python/PythonImages/pythonsim.gif" alt="Initial Linkage Simulation" width="450">
 
 
-## CAD Videos
+## More Testing
 
-### Assembly Demo
+We 3D printed a version of the linkage that connected 2 legs together with one crank that would be hand-actuated to further validate the linkage geometry before committing to the full build. Although we successfully got the predicted output motion, we found that 3D printing the linkages took too much time (~5 hours for 1 set of 2 legs). With a bot of 8 total legs, this would result in about 20 hours of downtime waiting for the prints to finish. Additionally, we started by 3D printing pins to connect each of the leg joints to each other, and the tolerancing on the pins was not ideal. We found that some pins had too much friction, making the friction inside the linkage because the clearances we designed of 0.15mm were too tight. Additionally, because the pins we used were printed on their long cylindrical face, the layer lines of the print provided inconsistent contact. This made it difficult to get a smooth hand-cranking experience (which is why the video demo is in timelapse). To resolve these 2 issues, we decided to move to laser cutting the leg linkages, which took about 10 minutes for 4 legs (~20 minutes of total manufacturing time), and decided to use bolts and nuts as the pins for our legs instead, getting rid of us needing to figure out the tolerancing on the leg joints. 
 
 https://github.com/user-attachments/assets/3d5dc907-4e7f-432a-a2bc-3a3a518d8b38
 
 <img width="548" height="569" alt="motorandlinkage" src="https://github.com/user-attachments/assets/f85d6f0d-2abe-4159-9a0b-eb8cbf58d86d" />
 
 
+https://github.com/user-attachments/assets/54d2b643-821f-4bde-be4a-9358a7a51671
+
 
 https://github.com/user-attachments/assets/ab52b6bb-3338-4798-b853-3c715cff3eb6
-
-
-
-https://github.com/user-attachments/assets/54d2b643-821f-4bde-be4a-9358a7a51671
 
 
 
