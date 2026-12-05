@@ -37,5 +37,21 @@ Moving from this, we created a Python optimization program that takes my startin
 
 ### Assembly Demo
 
+https://github.com/user-attachments/assets/3d5dc907-4e7f-432a-a2bc-3a3a518d8b38
+
 <img width="548" height="569" alt="motorandlinkage" src="https://github.com/user-attachments/assets/f85d6f0d-2abe-4159-9a0b-eb8cbf58d86d" />
+
+
+
+https://github.com/user-attachments/assets/ab52b6bb-3338-4798-b853-3c715cff3eb6
+
+
+
+https://github.com/user-attachments/assets/54d2b643-821f-4bde-be4a-9358a7a51671
+
+
+
+https://github.com/user-attachments/assets/ff2c5536-2e08-42c2-80dc-8995a4ee9c34
+
+
 
