@@ -31,3 +31,11 @@ Moving from this, we created a Python optimization program that takes my startin
 
 <img src="./Python/PythonImages/targetpath.png" alt="Initial Linkage Simulation" width="450">
 <img src="./Python/PythonImages/pythonsim.gif" alt="Initial Linkage Simulation" width="450">
+
+
+## CAD Videos
+
+### Assembly Demo
+
+<img width="548" height="569" alt="motorandlinkage" src="https://github.com/user-attachments/assets/f85d6f0d-2abe-4159-9a0b-eb8cbf58d86d" />
+
