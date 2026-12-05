@@ -12,6 +12,9 @@ The primary control mode will be remote control. As an extension, we plan to add
 
 [BOM](https://docs.google.com/spreadsheets/d/16ZARARR6a1qfLJMSYsjxh-cHdoF95DUiiNxAMhKOWgo/edit?usp=sharing)
 
+<img width="822" height="696" alt="FinalCAD" src="https://github.com/user-attachments/assets/bea3d6d3-b472-46b3-b2b4-84213a224034" />
+<img width="576" height="1024" alt="FinalRobot" src="https://github.com/user-attachments/assets/4a673274-d89e-4b3b-b288-a0bf38d032bf" />
+
 ### Initial Jansen Linkage Simulation
 <img src="./Python/PythonImages/jansenlinkagesim.gif" alt="Initial Linkage Simulation" width="450">
 
