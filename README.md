@@ -35,19 +35,23 @@ Moving from this, we created a Python optimization program that takes my startin
 
 ## More Testing
 
-We 3D printed a version of the linkage that connected 2 legs together with one crank that would be hand-actuated to further validate the linkage geometry before committing to the full build. Although we successfully got the predicted output motion, we found that 3D printing the linkages took too much time (~5 hours for 1 set of 2 legs). With a bot of 8 total legs, this would result in about 20 hours of downtime waiting for the prints to finish. Additionally, we started by 3D printing pins to connect each of the leg joints to each other, and the tolerancing on the pins was not ideal. We found that some pins had too much friction, making the friction inside the linkage because the clearances we designed of 0.15mm were too tight. Additionally, because the pins we used were printed on their long cylindrical face, the layer lines of the print provided inconsistent contact. This made it difficult to get a smooth hand-cranking experience (which is why the video demo is in timelapse). To resolve these 2 issues, we decided to move to laser cutting the leg linkages, which took about 10 minutes for 4 legs (~20 minutes of total manufacturing time), and decided to use bolts and nuts as the pins for our legs instead, getting rid of us needing to figure out the tolerancing on the leg joints. 
+We 3D printed a version of the linkage that connected 2 legs together with one crank that would be hand-actuated to further validate the linkage geometry before committing to the full build. Although we successfully got the predicted output motion, we found that 3D printing the linkages took too much time (~5 hours for 1 set of 2 legs). With a bot of 8 total legs, this would result in about 20 hours of downtime waiting for the prints to finish. Additionally, we started by 3D printing pins to connect the leg joints, and the pin tolerances were not ideal. We found that some pins had too much friction, making the friction inside the linkage because the clearances we designed of 0.15mm were too tight. Additionally, because we printed the pins on their long cylindrical face, the layer lines provided inconsistent contact. This made it difficult to get a smooth hand-cranking experience (which is why the video demo is in timelapse). To resolve these 2 issues, we decided to move to laser cutting the leg linkages, choosing to optimize for iteration and speed since design changes were still likely early on. Laser cutting took about 10 minutes for 4 legs (~20 minutes of total manufacturing time), and we decided to use bolts and nuts as the pins for our legs instead, getting rid of us needing to figure out the tolerancing on the leg joints. 
 
 https://github.com/user-attachments/assets/3d5dc907-4e7f-432a-a2bc-3a3a518d8b38
+
+
+After testing the hand-crank-powered mechanism, we decided to hook up the linkage to a motor to see how it would perform. We used the spec'd-out 12V 30 RPM gear motor, directly hooking it up to the 12V power supply.
 
 <img width="548" height="569" alt="motorandlinkage" src="https://github.com/user-attachments/assets/f85d6f0d-2abe-4159-9a0b-eb8cbf58d86d" />
 
 
 https://github.com/user-attachments/assets/54d2b643-821f-4bde-be4a-9358a7a51671
 
+Afterwards, we tested how the CV would be able to control the motors. We performed a test, hooking up the Raspberry Pi Pico directly to a laptop camera and tested if the motors would respond to a wave command.
 
 https://github.com/user-attachments/assets/ab52b6bb-3338-4798-b853-3c715cff3eb6
 
-
+We performed an initial walking test with the legs fully assembled. We found that the bot wouldn't walk perfectly straight as intended, and noticed that the legs weren't fully secure and could bend around the spacers. Additionally, we found that some of the bolts connecting the links weren't tightened as securely, so the joints could wobble around their pin slots 
 
 https://github.com/user-attachments/assets/ff2c5536-2e08-42c2-80dc-8995a4ee9c34
 
