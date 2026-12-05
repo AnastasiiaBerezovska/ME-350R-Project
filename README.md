@@ -33,7 +33,7 @@ Moving from this, we created a Python optimization program that takes my startin
 <img src="./Python/PythonImages/pythonsim.gif" alt="Initial Linkage Simulation" width="450">
 
 
-## More Testing
+## Build
 
 We 3D printed a version of the linkage that connected 2 legs together with one crank that would be hand-actuated to further validate the linkage geometry before committing to the full build. Although we successfully got the predicted output motion, we found that 3D printing the linkages took too much time (~5 hours for 1 set of 2 legs). With a bot of 8 total legs, this would result in about 20 hours of downtime waiting for the prints to finish. Additionally, we started by 3D printing pins to connect the leg joints, and the pin tolerances were not ideal. We found that some pins had too much friction, making the friction inside the linkage because the clearances we designed of 0.15mm were too tight. Additionally, because we printed the pins on their long cylindrical face, the layer lines provided inconsistent contact. This made it difficult to get a smooth hand-cranking experience (which is why the video demo is in timelapse). To resolve these 2 issues, we decided to move to laser cutting the leg linkages, choosing to optimize for iteration and speed since design changes were still likely early on. Laser cutting took about 10 minutes for 4 legs (~20 minutes of total manufacturing time), and we decided to use bolts and nuts as the pins for our legs instead, getting rid of us needing to figure out the tolerancing on the leg joints. 
 
@@ -56,4 +56,13 @@ We performed an initial walking test with the legs fully assembled. We found tha
 https://github.com/user-attachments/assets/ff2c5536-2e08-42c2-80dc-8995a4ee9c34
 
 
+## What we would change
 
+* Our intended ESP32CAM didn't work as expected, and we didn't have time to order another camera, which is why we ended up connecting a data cable to a laptop to get access to a camera for the CV. If we had more time to debug the ESP32CAM, it would allow us to connect the camera directly to the Raspberry Pi Pico and not have the 9ft data cable sticking out the side. 
+* Ideally, we would use a battery to power the rest of the bot instead of using an AC-to-DC converter and plugging it into a wall
+
+## Contributions 
+
+* Anastasiia: Python synthesis, OpenCV, & calibration of the robot
+* Pablo: Electrical wiring of bot, CAD for chassis & spacers, manufacturing of gears, spacers, chassis, & tray, physical assembly of robot
+* Peter: CAD for linkages based on synthesis dimensions, spacers, & gears, manufacturing of spacers, physical assembly of robot
