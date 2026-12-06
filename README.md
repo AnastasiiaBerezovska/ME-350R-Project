@@ -62,7 +62,10 @@ https://github.com/user-attachments/assets/ff2c5536-2e08-42c2-80dc-8995a4ee9c34
 ## What we would change
 
 * Our intended ESP32CAM didn't work as expected, and we didn't have time to order another camera, which is why we ended up connecting a data cable to a laptop to get access to a camera for the CV. If we had more time to debug the ESP32CAM, it would allow us to connect the camera directly to the Raspberry Pi Pico and not have the 9ft data cable sticking out the side. 
-* Ideally, we would use a battery to power the rest of the bot instead of using an AC-to-DC converter and plugging it into a wall
+* Ideally, we would use a battery to power the rest of the bot instead of using an AC-to-DC converter and plugging it into a wall.
+* A higher-power motor. The 30 RPM motors slow to ~24 RPM at rated load, and the 1.9:1 reduction we added for torque cut the crank to ~12.6 RPM (about 1.5 cm/s at my ~70 mm stride). A motor with more power, not just more RPM, could drive the crank directly without giving up speed for torque.
+* A motor driver that doesn't draw as much voltage
+* Crimped connectors/PCB
 
 ## Contributions 
 
