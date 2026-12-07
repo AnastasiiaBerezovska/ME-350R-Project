@@ -53,12 +53,12 @@ https://github.com/user-attachments/assets/54d2b643-821f-4bde-be4a-9358a7a51671
 Afterwards, we tested how the CV would be able to control the motors. We performed a test, hooking up the Raspberry Pi Pico directly to a laptop camera and tested if the motors would respond to a wave command.
 
 <table><tr>
-<td>
+<td valign="top">
 
 https://github.com/user-attachments/assets/ab52b6bb-3338-4798-b853-3c715cff3eb6
 
 </td>
-<td>
+<td valign="top">
 
 https://github.com/user-attachments/assets/0f0f26c8-911c-490f-a384-ba61b3063bf4
 
