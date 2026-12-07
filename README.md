@@ -69,6 +69,6 @@ https://github.com/user-attachments/assets/ff2c5536-2e08-42c2-80dc-8995a4ee9c34
 
 ## Contributions 
 
-* Anastasiia: Python synthesis, OpenCV, & calibration of the robot
+* Anastasiia: Python synthesis, CV wave detection, Pico firmware, robot marker tracking & calibration, walk & turn modes, simulator & tests
 * Pablo: Electrical wiring of bot, CAD for chassis & spacers, manufacturing of gears, spacers, chassis, & tray, physical assembly of robot
 * Peter: CAD for linkages based on synthesis dimensions, spacers, & gears, manufacturing of spacers, physical assembly of robot
