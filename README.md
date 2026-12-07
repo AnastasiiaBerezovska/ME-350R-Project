@@ -75,6 +75,40 @@ We built a vision and control system that lets a walking robot respond to a hand
 - **Simulation and testing.** We built a simulator and wrote tests for the driving code. We also developed a follow mode that uses an ArUco marker to track the robot and guide it toward the person who waved. We tested follow mode in simulation only.
 - **Camera troubleshooting.** We tested a lower camera clock and added initialization retries on the ESP32-CAM. The board still could not detect the camera, so we suspect an issue with the camera module or ribbon cable.
 
+<details>
+<summary>How to run</summary>
+
+The code is in `wave_walker_esp32cam/` on the `Anastasiia_Branch` branch.
+
+Setup (once):
+```bash
+git clone https://github.com/AnastasiiaBerezovska/ME-350R-Project.git
+cd ME-350R-Project
+git checkout Anastasiia_Branch
+cd wave_walker_esp32cam
+python3 -m venv ~/venvs/ml
+source ~/venvs/ml/bin/activate
+pip install -r requirements.txt
+python setup_assets.py
+```
+Upload `firmware/walker_usb/walker_usb.ino` to the Pico with the Arduino IDE (board: Raspberry Pi Pico).
+
+Run (Pico plugged in over USB):
+```bash
+cd wave_walker_esp32cam
+source ~/venvs/ml/bin/activate
+python walker.py check --port /dev/ttyACM0
+python walker.py simple --port /dev/ttyACM0 --drive --pwm 200 --turn-pwm 200
+```
+Click the camera window first. Space stops, T turns around, Q quits. `--walk-seconds` and `--turn-seconds` change how long it walks and turns.
+
+Follow mode (needs the marker on the robot, only tested in simulation):
+```bash
+python walker.py follow --port /dev/ttyACM0 --drive --pwm 200 --turn-pwm 200 --marker-height-m 0.30
+```
+
+</details>
+
 We performed an initial walking test with the legs fully assembled. We found that the bot wouldn't walk perfectly straight as intended, and noticed that the legs weren't fully secure and could bend around the spacers. Additionally, we found that some of the bolts connecting the links weren't tightened as securely, so the joints could wobble around their pin slots 
 
 https://github.com/user-attachments/assets/ff2c5536-2e08-42c2-80dc-8995a4ee9c34
