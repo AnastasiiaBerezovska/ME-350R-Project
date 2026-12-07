@@ -11,16 +11,38 @@ from calibrate import check_clearance
 from tracking import (
     MarkerTracker,
     StationaryPeople,
+    camera_matrix,
     feet_position,
     fit_plane,
+    floor_target,
     map_points,
     matches_wrist,
     nearest,
     waving_person,
 )
 from walker import ROOT, load_settings
-from control import Controller, Pose
+from control import Controller, Follow, Pose
 from wave_sim import advance
+
+
+def laptop_camera(height=1.0, tilt_deg=22.0):
+    # laptop on a table looking down at the floor, camera axes are x right, y down, z forward
+    t = np.radians(tilt_deg)
+    rotation = np.array([[1, 0, 0], [0, -np.sin(t), -np.cos(t)], [0, np.cos(t), -np.sin(t)]])
+    return rotation, np.array([0.0, 0.0, height])
+
+
+def project(k, rotation, eye, point):
+    p = rotation @ (np.asarray(point, float) - eye)
+    return (k @ (p / p[2]))[:2]
+
+
+def marker_corners(pose, height, side=0.12):
+    forward = np.array([np.cos(pose.heading), np.sin(pose.heading)])
+    right = np.array([np.sin(pose.heading), -np.cos(pose.heading)])
+    half = side / 2
+    local = [(-half, half), (half, half), (half, -half), (-half, -half)]
+    return [np.r_[np.array(pose.xy) + x * right + y * forward, height] for x, y in local]
 
 
 class TrackingTests(unittest.TestCase):
@@ -126,6 +148,56 @@ class TrackingTests(unittest.TestCase):
         # people can come back in a different order
         self.assertEqual(people.update([(2.5, 1.0), (1.0, 1.0)], 0.75), [False, True])
         self.assertEqual(people.update([None, (1.0, 1.0)], 0.81), [False, True])
+
+    def test_floor_target_without_calibration(self):
+        k = camera_matrix(1280, 720, 70)
+        rotation, eye = laptop_camera()
+        feet = np.array([1.0, 3.2])
+        for heading in (0.6, 2.5, -1.2):
+            pose = Pose(0.3, 1.8, heading)
+            pixels = np.array([project(k, rotation, eye, c) for c in marker_corners(pose, 0.3)])
+            right, forward = floor_target(pixels, project(k, rotation, eye, np.r_[feet, 0]), 0.12, 0.3, k)
+
+            d = feet - pose.xy
+            self.assertAlmostEqual(right, d @ [np.sin(heading), -np.cos(heading)], delta=0.03)
+            self.assertAlmostEqual(forward, d @ [np.cos(heading), np.sin(heading)], delta=0.03)
+
+    def test_follow_goes_to_one_person_then_turns_around_for_the_other(self):
+        settings = load_settings(ROOT / "settings.json")
+        k = camera_matrix(1280, 720, 70)
+        rotation, eye = laptop_camera()
+        tracker = MarkerTracker(settings, None)
+        dictionary = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50)
+        marker = cv2.aruco.generateImageMarker(dictionary, 7, 256)
+        source = np.array([[0, 0], [255, 0], [255, 255], [0, 255]], np.float32)
+        follower = Follow(120, 110, 0.8, 30)
+        pose, now = Pose(0.0, 1.5, 0.0), 0.0
+
+        # person A is to the right, then person B is behind the robot on the left
+        for feet in (np.array([1.2, 1.7]), np.array([-1.1, 1.9])):
+            started = False
+            for _ in range(1200):
+                corners = np.array([project(k, rotation, eye, c) for c in marker_corners(pose, 0.3)], np.float32)
+                frame = cv2.warpPerspective(
+                    marker, cv2.getPerspectiveTransform(source, corners), (1280, 720), borderValue=255
+                )
+                pixels = tracker.find(cv2.cvtColor(frame, cv2.COLOR_GRAY2BGR), min_side=14)
+                self.assertIsNotNone(pixels)
+                target = floor_target(pixels, project(k, rotation, eye, np.r_[feet, 0]), 0.12, 0.3, k)
+
+                if not started:
+                    self.assertTrue(follower.start(target, now), follower.reason)
+                    started = True
+                    continue
+                now += 0.05
+                left, right = follower.update(target, now)
+                if not follower.active:
+                    break
+                pose = advance(pose, left, right, 0.05)
+
+            self.assertTrue(follower.reason.startswith("ARRIVED"), follower.reason)
+            self.assertAlmostEqual(np.hypot(*(feet - pose.xy)), 0.8, delta=0.15)
+            now += 1.0
 
     def test_walker_reaches_goal_using_marker(self):
         settings = load_settings(ROOT / "settings.json")

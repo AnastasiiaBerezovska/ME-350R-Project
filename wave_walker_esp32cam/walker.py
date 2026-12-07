@@ -128,6 +128,16 @@ def check_camera(ip):
         camera.close()
 
 
+def window_closed(window):
+    import cv2
+
+    # on this OpenCV build checking a closed window throws instead of returning 0
+    try:
+        return cv2.getWindowProperty(window, cv2.WND_PROP_VISIBLE) < 1
+    except cv2.error:
+        return True
+
+
 class WaveGate:
     def __init__(self):
         from wave_detector import NaturalWave
@@ -158,10 +168,15 @@ class WaveGate:
 class SimpleWalk:
     """Timed moves for simple mode, I'm not using any floor positions here."""
 
-    def __init__(self, walk_pwm, turn_pwm, walk_seconds, turn_seconds):
+    def __init__(self, walk_pwm, turn_pwm, walk_seconds, turn_seconds, turn_steps=1, step_seconds=0.0):
         self.ahead = ("Walking ahead", walk_pwm, walk_pwm, walk_seconds)
-        # spinning in place so it walks back along the same line
-        self.around = ("Turning around", turn_pwm, -turn_pwm, turn_seconds)
+        # spinning the whole way in one place took forever, so I split the turn
+        # into pieces with short walks in between (turn, walk, turn, walk, turn)
+        self.around = []
+        for i in range(turn_steps):
+            if i and step_seconds > 0:
+                self.around.append(("Walking a bit", walk_pwm, walk_pwm, step_seconds))
+            self.around.append(("Turning around", turn_pwm, -turn_pwm, turn_seconds / turn_steps))
         self.trips = 0
         self.plan, self.ends = [], 0.0
 
@@ -173,7 +188,7 @@ class SimpleWalk:
         # first wave just walks, after that it turns around first
         if self.plan:
             return False
-        self.plan = [self.ahead] if self.trips == 0 else [self.around, self.ahead]
+        self.plan = [self.ahead] if self.trips == 0 else [*self.around, self.ahead]
         self.trips += 1
         self.ends = now + self.plan[0][3]
         return True
@@ -181,7 +196,8 @@ class SimpleWalk:
     def turn(self, now):
         if self.plan:
             return False
-        self.plan, self.ends = [self.around], now + self.around[3]
+        self.plan = list(self.around)
+        self.ends = now + self.plan[0][3]
         return True
 
     def stop(self):
@@ -206,15 +222,19 @@ def simple(args, settings):
     turn_pwm = settings["turn_pwm"] if args.turn_pwm is None else args.turn_pwm
     if not 0 < walk_pwm <= PICO_MAX_PWM or not 0 < turn_pwm <= PICO_MAX_PWM:
         raise ValueError(f"PWM must be 1..{PICO_MAX_PWM}")
-    if not 0.5 <= args.walk_seconds <= 15 or not 0.5 <= args.turn_seconds <= 10:
-        raise ValueError("Walk time must be 0.5..15 seconds and turn time 0.5..10 seconds")
+    if not 0.5 <= args.walk_seconds <= 30 or not 0.5 <= args.turn_seconds <= 10:
+        raise ValueError("Walk time must be 0.5..30 seconds and turn time 0.5..10 seconds")
+    if not 1 <= args.turn_steps <= 6 or not 0 <= args.step_seconds <= 4:
+        raise ValueError("Turn steps must be 1..6 and step time 0..4 seconds")
     if args.drive and not args.port:
         raise ValueError("Motor mode requires --port /dev/ttyACM0")
     model = ROOT / "models" / "gesture_recognizer.task"
     if not model.exists():
         raise ValueError("Models missing; run python setup_assets.py")
 
-    moves = SimpleWalk(walk_pwm, turn_pwm, args.walk_seconds, args.turn_seconds)
+    moves = SimpleWalk(
+        walk_pwm, turn_pwm, args.walk_seconds, args.turn_seconds, args.turn_steps, args.step_seconds
+    )
     gate = WaveGate()
     window = f"Wave walker - simple - {'MOTORS ENABLED' if args.drive else 'PREVIEW ONLY'}"
     status, previous_message = "Wave to call the walker", None
@@ -241,7 +261,7 @@ def simple(args, settings):
 
         while True:
             key = cv2.waitKey(1) & 255
-            if key in (ord("q"), 27) or cv2.getWindowProperty(window, cv2.WND_PROP_VISIBLE) < 1:
+            if key in (ord("q"), 27) or window_closed(window):
                 break
             if key == ord(" ") and moves.active:
                 moves.stop()
@@ -294,6 +314,181 @@ def simple(args, settings):
             label(shown, status)
             label(shown, "SPACE: stop | T: turn around | Q: quit | " + ("MOTORS ENABLED" if link else "PREVIEW ONLY"), 1)
             show_hand(shown, hand, hand_count, zone, 2)
+            cv2.imshow(window, shown)
+
+
+def follow(args, settings):
+    import cv2
+    import mediapipe as mp
+    import numpy as np
+    from mediapipe.tasks.python import BaseOptions, vision
+
+    from calibrate import label
+    from control import Follow
+    from tracking import (
+        Camera,
+        MarkerTracker,
+        camera_matrix,
+        feet_pixel,
+        floor_target,
+        nearest,
+        waving_person,
+    )
+    from wave_detector import load_hand_detector, read_hand, show_hand
+
+    walk_pwm = settings["maximum_pwm"] if args.pwm is None else args.pwm
+    turn_pwm = settings["turn_pwm"] if args.turn_pwm is None else args.turn_pwm
+    if not 0 < walk_pwm <= PICO_MAX_PWM or not 0 < turn_pwm <= PICO_MAX_PWM:
+        raise ValueError(f"PWM must be 1..{PICO_MAX_PWM}")
+    if not 0.3 <= args.stop_m <= 2.0 or not 0.05 <= args.marker_height_m <= 1.5:
+        raise ValueError("Stop distance must be 0.3..2 m and marker height 0.05..1.5 m")
+    if not 40 <= args.camera_fov_deg <= 120 or not 5 <= args.max_seconds <= 60:
+        raise ValueError("Camera field of view must be 40..120 degrees and trip time 5..60 seconds")
+    if args.drive and not args.port:
+        raise ValueError("Motor mode requires --port /dev/ttyACM0")
+    model = ROOT / "models" / "gesture_recognizer.task"
+    pose_model = ROOT / "models" / "pose_landmarker_lite.task"
+    if not model.exists() or not pose_model.exists():
+        raise ValueError("Models missing; run python setup_assets.py")
+
+    follower = Follow(walk_pwm, turn_pwm, args.stop_m, args.max_seconds)
+    tracker, gate = MarkerTracker(settings, None), WaveGate()
+    window = f"Wave walker - follow - {'MOTORS ENABLED' if args.drive else 'PREVIEW ONLY'}"
+    status, previous_message = "Wave to call the walker", None
+    number, timestamp_ms, previous_print = 0, -1, 0.0
+    camera_k, target_px = None, None
+
+    with ExitStack() as stack:
+        link = None
+        if args.drive:
+            link = USBLink(args.port)
+            stack.callback(link.close)
+            if max(walk_pwm, turn_pwm) > link.max_pwm:
+                raise ValueError(f"Use PWM {link.max_pwm} or less for {link.board_name}")
+
+        camera = Camera(settings)
+        stack.callback(camera.close)
+        stack.callback(cv2.destroyAllWindows)
+        hands = stack.enter_context(load_hand_detector(model))
+        options = vision.PoseLandmarkerOptions(
+            base_options=BaseOptions(model_asset_path=str(pose_model)),
+            running_mode=vision.RunningMode.VIDEO,
+            num_poses=2,
+            min_pose_detection_confidence=0.65,
+            min_pose_presence_confidence=0.65,
+            min_tracking_confidence=0.60,
+        )
+        poses = stack.enter_context(vision.PoseLandmarker.create_from_options(options))
+        cv2.namedWindow(window, cv2.WINDOW_AUTOSIZE)
+        print(
+            "Follow mode, no calibration. Click the camera window, then SPACE stops, Q quits.",
+            flush=True,
+        )
+
+        while True:
+            key = cv2.waitKey(1) & 255
+            if key in (ord("q"), 27) or window_closed(window):
+                break
+            if key == ord(" ") and follower.active:
+                follower.stop("Stopped from keyboard")
+                if link:
+                    link.halt()
+                gate.waiting, gate.quiet_since = True, None
+
+            first_frame = number == 0
+            number, stamp, frame = camera.next(number)
+            height, width = frame.shape[:2]
+            if first_frame:
+                report_webcam(frame)
+                camera_k = camera_matrix(width, height, args.camera_fov_deg)
+            timestamp_ms = max(timestamp_ms + 1, int(stamp * 1000))
+
+            hand, hand_count, zone = read_hand(hands, frame, timestamp_ms, 1.0)
+            if hand is None and hand_count > 1:
+                gate.detector.reset()
+            image = mp.Image(image_format=mp.ImageFormat.SRGB, data=cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
+            bodies = poses.detect_for_video(image, timestamp_ms).pose_landmarks
+            feet = [feet_pixel(body, width, height) for body in bodies]
+            # the marker looks squashed from the side, so I'm allowing smaller sides than run mode
+            marker = tracker.find(frame, min_side=14)
+
+            # only a wave from a hand on someone's wrist counts
+            waver = waving_person(hand, bodies, width, height)
+            waved = gate.update(hand if waver is not None else None, stamp)
+            now = monotonic()
+            fresh = now - stamp <= 0.35
+
+            # while walking I keep following the same feet, if they jump far it's someone else
+            chosen = None
+            if follower.active:
+                chosen = nearest(feet, target_px)
+                if chosen is not None and np.linalg.norm(feet[chosen] - target_px) > 0.1 * width:
+                    chosen = None
+            elif waved:
+                chosen = waver
+
+            target = None
+            if chosen is not None and feet[chosen] is not None and marker is not None and fresh:
+                target_px = feet[chosen]
+                target = floor_target(
+                    marker,
+                    target_px,
+                    settings["marker_side_m"],
+                    args.marker_height_m,
+                    camera_k,
+                    settings["marker_heading_offset_deg"],
+                )
+
+            was_active, started = follower.active, False
+            if waved and not was_active:
+                if marker is None:
+                    status = "Wave seen; robot marker is not visible"
+                elif waver is None or feet[waver] is None:
+                    status = "Wave seen; need the waving person's feet in view"
+                elif follower.start(target, now):
+                    started = True
+                    if link:
+                        link.arm()
+                    status = follower.reason
+                    print(f"Wave: {status}", flush=True)
+                else:
+                    status = follower.reason
+
+            if follower.active:
+                command = (0, 0) if started else follower.update(target, now)
+                status = follower.reason
+                left = command[0] * settings["left_motor_sign"]
+                right = command[1] * settings["right_motor_sign"]
+                if link:
+                    if follower.active:
+                        link.drive(left, right)
+                    else:
+                        link.halt()
+                elif now - previous_print > 0.25:
+                    print(f"PREVIEW motor commands left={left} right={right} | {status}", flush=True)
+                    previous_print = now
+            if was_active and not follower.active:
+                gate.waiting, gate.quiet_since = True, None
+            if status != previous_message:
+                print(status, flush=True)
+                previous_message = status
+
+            shown = frame.copy()
+            if marker is not None:
+                pts = marker.astype(np.int32)
+                centre = tuple(pts.mean(axis=0).astype(int))
+                cv2.polylines(shown, [pts], True, (0, 220, 0), 2)
+                cv2.line(shown, centre, tuple(pts[:2].mean(axis=0).astype(int)), (0, 0, 255), 3)
+                if follower.active and target_px is not None:
+                    cv2.line(shown, centre, tuple(target_px.astype(int)), (0, 230, 255), 2)
+            for point in feet:
+                if point is not None:
+                    cv2.circle(shown, tuple(point.astype(int)), 8, (255, 160, 0), 2)
+            label(shown, status)
+            label(shown, "SPACE: stop | Q: quit | " + ("MOTORS ENABLED" if link else "PREVIEW ONLY"), 1)
+            label(shown, "Robot marker: " + ("visible" if marker is not None else "not visible"), 2)
+            label(shown, f"People with feet visible: {sum(p is not None for p in feet)}", 3)
+            show_hand(shown, hand, hand_count, zone, 4)
             cv2.imshow(window, shown)
 
 
@@ -405,7 +600,7 @@ def run(args, settings):
 
         while True:
             key = cv2.waitKey(1) & 255
-            if key in (ord("q"), 27) or cv2.getWindowProperty(window, cv2.WND_PROP_VISIBLE) < 1:
+            if key in (ord("q"), 27) or window_closed(window):
                 break
             if key == ord(" "):
                 controller.stop("Stopped from keyboard")
@@ -586,10 +781,24 @@ def build_parser():
     )
     q.add_argument("--port")
     q.add_argument("--drive", action="store_true")
-    q.add_argument("--walk-seconds", type=float, default=4.0)
-    q.add_argument("--turn-seconds", type=float, default=3.0)
+    q.add_argument("--walk-seconds", type=float, default=8.0, help="How long one wave walks")
+    q.add_argument("--turn-seconds", type=float, default=3.0, help="Total spinning time to turn around")
+    q.add_argument("--turn-steps", type=int, default=3, help="Turn around in this many pieces, 1 = all in one spot")
+    q.add_argument("--step-seconds", type=float, default=1.0, help="Short walk between the turn pieces")
     q.add_argument("--pwm", type=int, help="Walking PWM, default is maximum_pwm in settings.json")
     q.add_argument("--turn-pwm", type=int, help="Turning PWM, default is turn_pwm in settings.json")
+
+    q = commands.add_parser(
+        "follow", help="Wave and the walker turns to you and walks over, using the robot marker (no calibration)"
+    )
+    q.add_argument("--port")
+    q.add_argument("--drive", action="store_true")
+    q.add_argument("--pwm", type=int, help="Walking PWM, default is maximum_pwm in settings.json")
+    q.add_argument("--turn-pwm", type=int, help="Turning PWM, default is turn_pwm in settings.json")
+    q.add_argument("--stop-m", type=float, default=0.8, help="Stop this far from the person's feet")
+    q.add_argument("--marker-height-m", type=float, default=0.30, help="Floor to the top of the marker")
+    q.add_argument("--camera-fov-deg", type=float, default=70.0, help="Webcam horizontal field of view")
+    q.add_argument("--max-seconds", type=float, default=30.0, help="Longest one trip can take")
 
     q = commands.add_parser("run")
     q.add_argument("--mode", choices=("floor", "table"), required=True)
@@ -630,6 +839,8 @@ def main():
             calibrate_run(args, settings)
         elif args.command == "simple":
             simple(args, settings)
+        elif args.command == "follow":
+            follow(args, settings)
         else:
             run(args, settings)
     except KeyboardInterrupt:

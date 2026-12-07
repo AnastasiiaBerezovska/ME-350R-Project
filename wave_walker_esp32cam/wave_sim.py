@@ -2,7 +2,7 @@
 
 import argparse
 from contextlib import ExitStack
-from math import cos, sin
+from math import copysign, cos, sin
 from pathlib import Path
 from time import monotonic
 
@@ -12,7 +12,8 @@ from control import Controller, Pose
 def advance(pose, left, right, dt):
     # using a rough motion model that hasn't been checked against the wooden walker
     def speed(pwm):
-        return max(0, pwm - 50) * 0.004
+        # negative pwm runs the motor backwards, used for spinning in place
+        return copysign(max(0, abs(pwm) - 50) * 0.004, pwm)
 
     l, r = speed(left), speed(right)
     omega, velocity = (r - l) / 0.26, (l + r) / 2

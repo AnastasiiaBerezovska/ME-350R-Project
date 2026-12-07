@@ -3,7 +3,7 @@
 from collections import deque
 from http.client import HTTPConnection, HTTPException
 from ipaddress import IPv4Address
-from math import atan2, radians
+from math import atan2, cos, isfinite, radians, sin, tan
 from threading import Event, Lock, Thread
 from time import monotonic, sleep
 
@@ -33,6 +33,8 @@ class Camera:
     def _frames(self):
         capture = cv2.VideoCapture(self.settings["camera_index"])
         try:
+            # asking for MJPG, without it this webcam only gives 640 x 480
+            capture.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
             capture.set(cv2.CAP_PROP_FRAME_WIDTH, self.settings["camera_width"])
             capture.set(cv2.CAP_PROP_FRAME_HEIGHT, self.settings["camera_height"])
             capture.set(cv2.CAP_PROP_BUFFERSIZE, 1)
@@ -156,25 +158,32 @@ class MarkerTracker:
         parameters.cornerRefinementMethod = cv2.aruco.CORNER_REFINE_SUBPIX
         self.detector = cv2.aruco.ArucoDetector(dictionary, parameters)
 
-    def detect(self, frame):
+    def find(self, frame, min_side=24):
+        # marker corners in the image, no calibration needed for this part
         corners, ids, _ = self.detector.detectMarkers(frame)
         if ids is None:
-            return None, None
+            return None
 
         matches = np.flatnonzero(ids.ravel() == self.s["marker_id"])
         if len(matches) != 1:
-            return None, None
+            return None
 
         pixels = corners[matches[0]].reshape(4, 2)
         h, w = frame.shape[:2]
         lengths = np.linalg.norm(np.roll(pixels, -1, axis=0) - pixels, axis=1)
         if (
-            lengths.min() < 24
+            lengths.min() < min_side
             or np.any(pixels[:, 0] < 4)
             or np.any(pixels[:, 0] > w - 4)
             or np.any(pixels[:, 1] < 4)
             or np.any(pixels[:, 1] > h - 4)
         ):
+            return None
+        return pixels
+
+    def detect(self, frame):
+        pixels = self.find(frame)
+        if pixels is None:
             return None, None
 
         world = map_points(pixels, self.c["robot"]["matrix"])
@@ -188,7 +197,7 @@ class MarkerTracker:
         return Pose(float(centre[0]), float(centre[1]), heading), pixels
 
 
-def feet_position(landmarks, width, height, surface_matrix):
+def feet_pixels(landmarks, width, height):
     # Require visible heels and toes.
     indices = (29, 30, 31, 32)
     for i in indices:
@@ -201,12 +210,57 @@ def feet_position(landmarks, width, height, surface_matrix):
         ):
             return None
 
-    pixels = [(landmarks[i].x * width, landmarks[i].y * height) for i in indices]
+    return np.array([(landmarks[i].x * width, landmarks[i].y * height) for i in indices])
+
+
+def feet_pixel(landmarks, width, height):
+    pixels = feet_pixels(landmarks, width, height)
+    return None if pixels is None else pixels.mean(axis=0)
+
+
+def feet_position(landmarks, width, height, surface_matrix):
+    pixels = feet_pixels(landmarks, width, height)
+    if pixels is None:
+        return None
+
     world = map_points(pixels, surface_matrix)
     if distance(world[0], world[1]) > 0.9:
         return None
 
     return tuple(world.mean(axis=0))
+
+
+def camera_matrix(width, height, fov_deg):
+    # rough pinhole camera from the webcam's horizontal field of view
+    f = (width / 2) / tan(radians(fov_deg) / 2)
+    return np.array([[f, 0, width / 2], [0, f, height / 2], [0, 0, 1]], float)
+
+
+def floor_target(marker_pixels, point, side_m, height_m, camera, offset_deg=0.0):
+    # where a floor point is from the robot in metres, as (right, forward)
+    # I'm using the marker's size to find the camera, then following the ray down to the floor
+    half = side_m / 2
+    corners = np.array([[-half, half, 0], [half, half, 0], [half, -half, 0], [-half, -half, 0]])
+    ok, rvec, tvec = cv2.solvePnP(
+        corners, np.asarray(marker_pixels, float), camera, None, flags=cv2.SOLVEPNP_IPPE_SQUARE
+    )
+    if not ok:
+        return None
+
+    rotation, _ = cv2.Rodrigues(rvec)
+    eye = -rotation.T @ tvec.ravel()
+    ray = rotation.T @ np.linalg.solve(camera, [point[0], point[1], 1.0])
+    # the camera has to be above the marker and the ray has to go down to the floor
+    if eye[2] <= 0 or ray[2] >= -1e-9:
+        return None
+
+    hit = eye + (-height_m - eye[2]) / ray[2] * ray
+    a = radians(offset_deg)
+    right = hit[0] * cos(a) + hit[1] * sin(a)
+    forward = -hit[0] * sin(a) + hit[1] * cos(a)
+    if not (isfinite(right) and isfinite(forward)):
+        return None
+    return float(right), float(forward)
 
 
 def matches_wrist(wrist, pose_landmarks, width, height):

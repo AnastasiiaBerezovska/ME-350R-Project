@@ -159,3 +159,69 @@ class Controller:
         slow = max(self.s["minimum_pwm"], int(cruise * (1.0 - 1.5 * abs(error))))
         self.reason = f"Approaching: destination {d:.2f} m from robot centre"
         return (slow, cruise) if error > 0 else (cruise, slow)
+
+
+class Follow:
+    """Walking to a person from where they are relative to the robot, no floor map."""
+
+    def __init__(self, walk_pwm, turn_pwm, stop_m, max_seconds):
+        self.walk, self.turn = walk_pwm, turn_pwm
+        self.stop_m, self.max_seconds = stop_m, max_seconds
+        self.active, self.turning = False, False
+        self.reason = "Waiting for a wave"
+
+    def start(self, target, now):
+        if self.active:
+            return False
+        if target is None or not all(isfinite(v) for v in target):
+            self.reason = "Wave seen; can't place the person, need the marker and their feet"
+            return False
+        if hypot(*target) <= self.stop_m + 0.05:
+            self.reason = "Already next to that person"
+            return False
+
+        self.active, self.turning = True, False
+        self.started = self.seen_at = self.progress_at = now
+        self.progress_target = target
+        self.reason = "Going to the waving person"
+        return True
+
+    def stop(self, reason):
+        self.active = False
+        self.reason = reason
+        return 0, 0
+
+    def update(self, target, now):
+        if not self.active:
+            return 0, 0
+        if now - self.started > self.max_seconds:
+            return self.stop("STOP: trip time limit")
+        if target is None or not all(isfinite(v) for v in target):
+            # short gaps happen when the marker blurs, I'm only stopping if it lasts
+            if now - self.seen_at > 0.5:
+                return self.stop("STOP: lost the robot marker or the person")
+            return 0, 0
+        self.seen_at = now
+
+        right, forward = target
+        d = hypot(right, forward)
+        if d <= self.stop_m:
+            return self.stop("ARRIVED: stopped near the person")
+
+        old_right, old_forward = self.progress_target
+        turned = wrap_angle(atan2(right, forward) - atan2(old_right, old_forward))
+        if hypot(right - old_right, forward - old_forward) > 0.05 or abs(turned) > 0.1:
+            self.progress_at, self.progress_target = now, target
+        elif now - self.progress_at > 3.0:
+            return self.stop("STOP: no measured motion")
+
+        # positive error means the person is on the robot's left
+        error = atan2(-right, forward)
+        if abs(error) > 0.35 or (self.turning and abs(error) > 0.15):
+            self.turning = True
+            self.reason = f"Turning toward the person, {d:.2f} m away"
+            return (-self.turn, self.turn) if error > 0 else (self.turn, -self.turn)
+
+        self.turning = False
+        self.reason = f"Walking to the person, {d:.2f} m away"
+        return self.walk, self.walk

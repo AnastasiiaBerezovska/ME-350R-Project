@@ -5,7 +5,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from control import Controller, Pose, distance
+from control import Controller, Follow, Pose, distance
 from walker import SimpleWalk
 from wave_sim import advance
 
@@ -170,6 +170,60 @@ class ControlTests(unittest.TestCase):
         self.assertTrue(moves.turn(20.0))
         moves.stop()
         self.assertIsNone(moves.update(20.1))
+
+    def test_simple_mode_turns_in_pieces(self):
+        # 3 s of turning split in 3 with 1 s walks in between, then the long walk
+        moves = SimpleWalk(200, 180, 8.0, 3.0, 3, 1.0)
+        moves.wave(0.0)
+        self.assertIsNone(moves.update(8.0))
+
+        moves.wave(10.0)
+        steps = [moves.update(10.0 + t) for t in (0.5, 1.5, 2.5, 3.5, 4.5, 12.9)]
+        self.assertEqual(
+            [s[0] for s in steps],
+            ["Turning around", "Walking a bit", "Turning around", "Walking a bit", "Turning around", "Walking ahead"],
+        )
+        self.assertEqual(steps[0][1:], (180, -180))
+        self.assertEqual(steps[1][1:], (200, 200))
+        self.assertIsNone(moves.update(23.0))
+
+        # T only does the turn pieces
+        self.assertTrue(moves.turn(30.0))
+        self.assertEqual(moves.update(33.5)[0], "Walking a bit")
+        self.assertIsNone(moves.update(35.0))
+
+    def test_follow_turns_the_right_way_and_stops(self):
+        f = Follow(200, 180, 0.8, 30)
+        self.assertFalse(f.start(None, 0))
+        self.assertFalse(f.start((0.0, 0.6), 0))
+        self.assertTrue(f.start((-1.0, 0.5), 0))
+
+        # person on the left means left side backwards and right side forwards
+        self.assertEqual(f.update((-1.0, 0.5), 0.1), (-180, 180))
+        self.assertEqual(f.update((1.0, 0.5), 0.2), (180, -180))
+        self.assertEqual(f.update((0.0, 2.0), 0.3), (200, 200))
+        self.assertEqual(f.update((0.0, 0.75), 0.4), (0, 0))
+        self.assertIn("ARRIVED", f.reason)
+
+    def test_follow_safety_stops(self):
+        f = Follow(200, 180, 0.8, 30)
+        f.start((0.0, 2.0), 0)
+        # a short gap waits, a long one stops
+        self.assertEqual(f.update(None, 0.3), (0, 0))
+        self.assertTrue(f.active)
+        f.update(None, 0.9)
+        self.assertIn("lost", f.reason)
+
+        f.start((0.0, 2.0), 1.0)
+        for i in range(1, 40):
+            f.update((0.0, 2.0), 1.0 + i * 0.1)
+        self.assertIn("no measured motion", f.reason)
+
+        f = Follow(200, 180, 0.8, 5)
+        f.start((0.0, 3.0), 0)
+        for i in range(1, 70):
+            f.update((0.0, 3.0 - i * 0.03), i * 0.1)
+        self.assertIn("time limit", f.reason)
 
     def test_table_trip_stays_inside(self):
         c = Controller(SETTINGS, 2.0, 1.2, "table")
