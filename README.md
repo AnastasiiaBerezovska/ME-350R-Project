@@ -50,6 +50,8 @@ After testing the hand-crank-powered mechanism, we decided to hook up the linkag
 
 https://github.com/user-attachments/assets/54d2b643-821f-4bde-be4a-9358a7a51671
 
+## CV
+
 Afterwards, we tested how the CV would be able to control the motors. We performed a test, hooking up the Raspberry Pi Pico directly to a laptop camera and tested if the motors would respond to a wave command.
 
 <table><tr>
@@ -64,6 +66,14 @@ https://github.com/user-attachments/assets/0f0f26c8-911c-490f-a384-ba61b3063bf4
 
 </td>
 </tr></table>
+
+We built a vision and control system that lets a walking robot respond to a hand wave. A laptop processes webcam video with MediaPipe and sends drive commands over USB to a Raspberry Pi Pico running our custom firmware.
+
+- **Wave detection and person identification.** We detect an open hand moving back and forth and use pose landmarks to identify who waved when multiple people are in view. Each wave triggers one maneuver. The system waits for the hand to become still before accepting another wave. We configured the webcam to capture MJPG video at 1280 x 720, up from 640 x 480.
+- **Command feedback and safety stops.** The Pico acknowledges every drive command, so we can verify receipt in the terminal. The motors stop automatically after 300 ms without communication from the laptop. Pressing the spacebar also stops the robot.
+- **Motor tuning and turning.** We got the motors moving by raising the firmware’s PWM limit from 153 to 255 and running them at 200. In simple mode, the robot walks forward on the first wave and turns around and walks back on each subsequent wave. Because turning in place was slow, we broke each turnaround into short turns with steps in between and increased the walking time per wave.
+- **Simulation and testing.** We built a simulator and wrote tests for the driving code. We also developed a follow mode that uses an ArUco marker to track the robot and guide it toward the person who waved. We tested follow mode in simulation only.
+- **Camera troubleshooting.** We tested a lower camera clock and added initialization retries on the ESP32-CAM. The board still could not detect the camera, so we suspect an issue with the camera module or ribbon cable.
 
 We performed an initial walking test with the legs fully assembled. We found that the bot wouldn't walk perfectly straight as intended, and noticed that the legs weren't fully secure and could bend around the spacers. Additionally, we found that some of the bolts connecting the links weren't tightened as securely, so the joints could wobble around their pin slots 
 
